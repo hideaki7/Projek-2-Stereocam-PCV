@@ -1,0 +1,23 @@
+# Python cache & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# Dataset kalibrasi, profil hasil kalibrasi, video, dan output eksperimen
+data/
+outputs/
+*.npz
+*.mp4
+*.avi
+
+# Catatan lokal pribadi
+PANDUAN_TUGAS_PCV.md
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
