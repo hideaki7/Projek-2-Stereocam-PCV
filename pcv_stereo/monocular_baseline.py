@@ -1,10 +1,3 @@
-"""
-Estimator Kamera Tunggal / Monokular (Poin Tugas 3: Bandingkan dengan Single Kamera).
-Menggunakan satu lensa saja (Kamera Kiri) dengan prinsip Triangle Similarity / Pinhole Prior.
-Menunjukkan secara nyata kelebihan FPS kamera tunggal sekaligus keterbatasan utamanya
-(Scale Ambiguity / ketergantungan pada asumsi ukuran referensi atau bidang jarak).
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -26,17 +19,12 @@ class MonoMeasurement:
 
 
 class SingleCameraEstimator:
-    """
-    Pipeline pengukuran berbasis kamera tunggal yang telah dikoreksi distorsinya.
-    Hanya memproses 1 frame (tanpa pasangan kanan & tanpa perhitungan disparitas StereoSGBM).
-    """
-
     def __init__(self, profile: StereoRigProfile, prior: MonocularPrior | None = None) -> None:
         self.prior = prior or MonocularPrior()
         self.image_size = profile.image_size
 
         new_K, _ = cv2.getOptimalNewCameraMatrix(
-            profile.K_left, profile.dist_left, self.image_size, alpha=0.0
+            profile.K_left, profile.dist_left, self.image_size, alpha=0.75
         )
         self.K_mono = new_K
         self.focal_px = float(0.5 * (new_K[0, 0] + new_K[1, 1]))
@@ -48,6 +36,21 @@ class SingleCameraEstimator:
             self.image_size,
             cv2.CV_16SC2,
         )
+        # Homografi bidang rektifikasi kiri (P1) -> monokular (K_mono) agar ROI tetap tepat.
+        self._H_rect_to_mono = new_K @ profile.R1.T @ np.linalg.inv(profile.P1[:, :3])
+
+    def map_rect_roi_to_mono(self, roi: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+        x, y, w, h = roi
+        corners = np.array(
+            [[[x, y]], [[x + w, y]], [[x + w, y + h]], [[x, y + h]]], dtype=np.float32
+        )
+        mapped = cv2.perspectiveTransform(corners, self._H_rect_to_mono.astype(np.float32)).reshape(4, 2)
+        W, H = self.image_size
+        x0 = int(np.clip(np.min(mapped[:, 0]), 0, W - 2))
+        y0 = int(np.clip(np.min(mapped[:, 1]), 0, H - 2))
+        x1 = int(np.clip(np.max(mapped[:, 0]), x0 + 8, W - 1))
+        y1 = int(np.clip(np.max(mapped[:, 1]), y0 + 8, H - 1))
+        return (x0, y0, x1 - x0, y1 - y0)
 
     def undistort_single(self, frame_left: np.ndarray) -> np.ndarray:
         if (frame_left.shape[1], frame_left.shape[0]) != self.image_size:
@@ -58,14 +61,18 @@ class SingleCameraEstimator:
         self,
         face_bbox: tuple[int, int, int, int],
         person_bbox: tuple[int, int, int, int],
+        is_manual_body: bool = False,
     ) -> MonoMeasurement:
-        """
-        Menaksir jarak mahasiswa dari asumsi lebar wajah rata-rata manusia:
-            Z_mono = (f_px * W_wajah_ref_cm) / lebar_wajah_piksel
-        """
         _, _, fw, _ = face_bbox
         _, _, pw, ph = person_bbox
-        z_person_cm = (self.focal_px * self.prior.reference_face_width_cm) / max(1.0, float(fw))
+        if is_manual_body:
+            assumed_body_w_cm = 45.0
+            z_person_cm = (self.focal_px * assumed_body_w_cm) / max(1.0, float(pw))
+            note = f"Asumsi W_tubuh={assumed_body_w_cm:.0f}cm"
+        else:
+            z_person_cm = (self.focal_px * self.prior.reference_face_width_cm) / max(1.0, float(fw))
+            note = f"Asumsi W_wajah={self.prior.reference_face_width_cm:.1f}cm"
+
         w_person_cm = (float(pw) * z_person_cm) / self.focal_px
         h_person_cm = (float(ph) * z_person_cm) / self.focal_px
 
@@ -75,7 +82,7 @@ class SingleCameraEstimator:
             distance_cm=z_person_cm,
             width_cm=w_person_cm,
             height_cm=h_person_cm,
-            assumption_note=f"Asumsi W_wajah={self.prior.reference_face_width_cm:.1f}cm",
+            assumption_note=note,
         )
 
     def measure_object_monocular(
@@ -83,14 +90,6 @@ class SingleCameraEstimator:
         obj_bbox: tuple[int, int, int, int],
         estimated_person_dist_cm: float | None,
     ) -> MonoMeasurement:
-        """
-        Menaksir dimensi objek dengan kamera tunggal.
-        Karena kamera tunggal buta terhadap kedalaman absolut objek yang ukurannya belum diketahui:
-          - Bila lebar asli objek tidak diketahui, kamera tunggal terpaksa mengasumsikan objek
-            berada pada bidang jarak yang sama dengan mahasiswa (coplanar) atau jarak fallback.
-          - Akibatnya, saat objek dimajukan mendekati kamera (tidak sebidang dengan mahasiswa),
-            kamera tunggal mengalami bias skala yang besar, berbeda dengan kamera stereo!
-        """
         _, _, ow, oh = obj_bbox
 
         if self.prior.reference_known_object_width_cm is not None:

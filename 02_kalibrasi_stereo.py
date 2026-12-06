@@ -1,12 +1,3 @@
-"""
-02_kalibrasi_stereo.py
-----------------------
-Program Utama Poin Tugas 0: KALIBRASI STEREO KAMERA (PAPAN CATUR).
-Membaca pasangan citra papan catur A4 dari folder data/calib_pairs/{left,right},
-menghitung matriks intrinsik, distorsi lensa, rotasi-translasi antar kamera (baseline cm),
-matriks rektifikasi epipolar Bouguet, serta menyimpan grafik diagnostik validasi.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -15,27 +6,12 @@ from pcv_stereo.config import BoardSpec, ProjectPaths
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Kalibrasi metrik stereo kamera berbasis papan catur A4.")
-    parser.add_argument("--cols", type=int, default=10, help="Sudut dalam horizontal (default A4: 10)")
-    parser.add_argument("--rows", type=int, default=7, help="Sudut dalam vertikal (default A4: 7)")
-    parser.add_argument(
-        "--square-mm",
-        type=float,
-        default=25.0,
-        help="Ukuran sisi satu kotak papan catur dalam mm (ukur dgn penggaris setelah dicetak, default: 25.0)",
-    )
-    parser.add_argument(
-        "--keep-fraction",
-        type=float,
-        default=0.88,
-        help="Proporsi pasangan terbaik yang dipertahankan bila ada citra kurang tajam (0.5 - 1.0)",
-    )
-    parser.add_argument(
-        "--alpha",
-        type=float,
-        default=0.0,
-        help="Parameter crop rektifikasi (0.0 = tanpa tepi hitam, 1.0 = tampilkan seluruh piksel asli)",
-    )
+    parser = argparse.ArgumentParser(description="Kalibrasi metrik stereo kamera berbasis papan catur.")
+    parser.add_argument("--cols", type=int, default=10, help="Sudut dalam horizontal")
+    parser.add_argument("--rows", type=int, default=7, help="Sudut dalam vertikal")
+    parser.add_argument("--square-mm", type=float, default=25.0, help="Ukuran sisi kotak dalam mm")
+    parser.add_argument("--keep-fraction", type=float, default=0.88, help="Proporsi pasangan terbaik (0.5 - 1.0)")
+    parser.add_argument("--alpha", type=float, default=0.75, help="Parameter crop rektifikasi (0.0 - 1.0)")
     args = parser.parse_args()
 
     paths = ProjectPaths()
@@ -58,7 +34,6 @@ def main() -> None:
         diagnostics_dir=paths.outputs_calibration,
         rectify_alpha=args.alpha,
     )
-
     profile.save(npz_path=paths.stereo_profile_file, json_path=paths.stereo_summary_json)
 
     cx, cy = profile.principal_point_rectified

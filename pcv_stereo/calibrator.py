@@ -1,29 +1,17 @@
-"""
-Modul Kalibrasi Stereo Kamera Metrik berbasis Papan Catur (Poin Tugas 0).
-Menghitung parameter intrinsik masing-masing lensa, parameter ekstrinsik antar-kamera
-(rotasi R, translasi T, baseline fisik B dalam mm/cm), transformasi rektifikasi Bouguet,
-serta peta pemetaan piksel (undistort-rectify lookup maps) dan grafik evaluasi error.
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
 import json
 from pathlib import Path
 import cv2
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 
-from .config import BoardSpec
+from .config import BoardSpec, UI_FONT
 
 
 @dataclass
 class StereoRigProfile:
-    """Profil hasil kalibrasi stereo kamera yang siap dipakai pada tahap pengukuran video."""
-
-    image_size: tuple[int, int]  # (width, height)
+    image_size: tuple[int, int]
     K_left: np.ndarray
     dist_left: np.ndarray
     K_right: np.ndarray
@@ -151,10 +139,6 @@ def detect_checkerboard_corners(
     board: BoardSpec,
     exhaustive: bool = True,
 ) -> tuple[bool, np.ndarray | None]:
-    """
-    Mendeteksi titik sudut dalam papan catur dengan akurasi sub-piksel.
-    Mengutamakan detektor sektor modern (SB) dan fallback ke metode klasik + cornerSubPix.
-    """
     pattern = board.pattern_size
     sb_flags = cv2.CALIB_CB_NORMALIZE_IMAGE
     if exhaustive:
@@ -194,8 +178,6 @@ class PairObservation:
 
 
 class MetricStereoCalibrator:
-    """Pipeline kalibrasi stereo metrik lengkap dengan penyaringan pasangan outlier."""
-
     def __init__(self, board: BoardSpec, outlier_keep_fraction: float = 0.85) -> None:
         self.board = board
         self.outlier_keep_fraction = float(np.clip(outlier_keep_fraction, 0.5, 1.0))
@@ -212,11 +194,7 @@ class MetricStereoCalibrator:
             )
 
         right_by_name = {p.name: p for p in right_files}
-        matched: list[tuple[Path, Path]] = []
-        for lp in left_files:
-            if lp.name in right_by_name:
-                matched.append((lp, right_by_name[lp.name]))
-
+        matched = [(lp, right_by_name[lp.name]) for lp in left_files if lp.name in right_by_name]
         if not matched and len(left_files) == len(right_files):
             matched = list(zip(left_files, right_files))
 
@@ -241,8 +219,7 @@ class MetricStereoCalibrator:
         for obj, img, rv, tv in zip(obj_pts, img_pts, rvecs, tvecs):
             proj, _ = cv2.projectPoints(obj, rv, tv, K, dist)
             diff = img.reshape(-1, 2) - proj.reshape(-1, 2)
-            rms = float(np.sqrt(np.mean(np.sum(diff * diff, axis=1))))
-            per_view_rms.append(rms)
+            per_view_rms.append(float(np.sqrt(np.mean(np.sum(diff * diff, axis=1)))))
             residuals_all.append(diff)
         return per_view_rms, np.vstack(residuals_all)
 
@@ -298,19 +275,14 @@ class MetricStereoCalibrator:
                 "Pastikan pencahayaan merata, papan tidak terpotong frame, dan ukuran kolom/baris sesuai."
             )
 
-        # Tahap 1: Kalibrasi intrinsik awal masing-masing kamera
         def _run_intrinsics(obs_subset: list[PairObservation]):
             objs = [template_3d for _ in obs_subset]
             pts_l_list = [o.corners_left for o in obs_subset]
             pts_r_list = [o.corners_right for o in obs_subset]
             term = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 60, 1e-6)
 
-            rms_l, K_l, d_l, rv_l, tv_l = cv2.calibrateCamera(
-                objs, pts_l_list, image_size, None, None, criteria=term
-            )
-            rms_r, K_r, d_r, rv_r, tv_r = cv2.calibrateCamera(
-                objs, pts_r_list, image_size, None, None, criteria=term
-            )
+            rms_l, K_l, d_l, rv_l, tv_l = cv2.calibrateCamera(objs, pts_l_list, image_size, None, None, criteria=term)
+            rms_r, K_r, d_r, rv_r, tv_r = cv2.calibrateCamera(objs, pts_r_list, image_size, None, None, criteria=term)
             err_l_list, res_l = self._compute_reprojection_stats(objs, pts_l_list, rv_l, tv_l, K_l, d_l)
             err_r_list, res_r = self._compute_reprojection_stats(objs, pts_r_list, rv_r, tv_r, K_r, d_r)
             for ob, el, er in zip(obs_subset, err_l_list, err_r_list):
@@ -320,7 +292,6 @@ class MetricStereoCalibrator:
 
         left_res, right_res = _run_intrinsics(observations)
 
-        # Tahap 2: Eliminasi otomatis pasangan citra yang agak blur/meleset bila jumlah mencukupi
         if self.outlier_keep_fraction < 0.999 and len(observations) >= 10:
             keep_count = max(8, int(round(len(observations) * self.outlier_keep_fraction)))
             observations_sorted = sorted(observations, key=lambda o: o.mean_err)
@@ -331,7 +302,6 @@ class MetricStereoCalibrator:
         rms_l, K_left, dist_left, residuals_l = left_res
         rms_r, K_right, dist_right, residuals_r = right_res
 
-        # Tahap 3: Kalibrasi Ekstrinsik Stereo Gabungan (mencari R, T, E, F)
         objs_final = [template_3d for _ in observations]
         pts_l_final = [o.corners_left for o in observations]
         pts_r_final = [o.corners_right for o in observations]
@@ -350,7 +320,6 @@ class MetricStereoCalibrator:
             flags=cv2.CALIB_FIX_INTRINSIC,
         )
 
-        # Tahap 4: Rektifikasi Epipolar Stereo Bouguet (membuat baris horizontal sejajar)
         R1, R2, P1, P2, Q, _, _ = cv2.stereoRectify(
             cameraMatrix1=K_left,
             distCoeffs1=dist_left,
@@ -363,12 +332,8 @@ class MetricStereoCalibrator:
             alpha=float(rectify_alpha),
         )
 
-        map_lx, map_ly = cv2.initUndistortRectifyMap(
-            K_left, dist_left, R1, P1, image_size, cv2.CV_16SC2
-        )
-        map_rx, map_ry = cv2.initUndistortRectifyMap(
-            K_right, dist_right, R2, P2, image_size, cv2.CV_16SC2
-        )
+        map_lx, map_ly = cv2.initUndistortRectifyMap(K_left, dist_left, R1, P1, image_size, cv2.CV_16SC2)
+        map_rx, map_ry = cv2.initUndistortRectifyMap(K_right, dist_right, R2, P2, image_size, cv2.CV_16SC2)
 
         profile = StereoRigProfile(
             image_size=image_size,
@@ -394,13 +359,7 @@ class MetricStereoCalibrator:
         )
 
         if diagnostics_dir is not None:
-            self._export_diagnostics(
-                profile=profile,
-                observations=observations,
-                residuals_l=residuals_l,
-                residuals_r=residuals_r,
-                out_dir=diagnostics_dir,
-            )
+            self._export_diagnostics(profile, observations, residuals_l, residuals_r, diagnostics_dir)
 
         return profile
 
@@ -413,8 +372,11 @@ class MetricStereoCalibrator:
         out_dir: Path,
     ) -> None:
         out_dir.mkdir(parents=True, exist_ok=True)
+        # Lazy import agar skrip pengukuran real-time tetap murni OpenCV + NumPy.
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
 
-        # 1. Grafik analisis reprojection error per pasangan & sebaran residu 2D
         fig, (ax_bar, ax_scat) = plt.subplots(1, 2, figsize=(13, 5), dpi=140)
         idx = np.arange(len(observations))
         width = 0.38
@@ -435,9 +397,7 @@ class MetricStereoCalibrator:
         ax_scat.axvline(0, color="black", linewidth=0.8, alpha=0.5)
         ax_scat.set_xlabel("Selisih X (piksel)")
         ax_scat.set_ylabel("Selisih Y (piksel)")
-        ax_scat.set_title(
-            f"Sebaran Sub-piksel Sudut Catur | Baseline B = {profile.baseline_cm:.2f} cm"
-        )
+        ax_scat.set_title(f"Sebaran Sub-piksel Sudut Catur | Baseline B = {profile.baseline_cm:.2f} cm")
         ax_scat.axis("equal")
         ax_scat.grid(alpha=0.3)
         ax_scat.legend()
@@ -446,7 +406,6 @@ class MetricStereoCalibrator:
         fig.savefig(out_dir / "evaluasi_error_kalibrasi.png")
         plt.close(fig)
 
-        # 2. Visualisasi perbandingan sebelum vs sesudah Rektifikasi Epipolar
         sample = observations[0]
         raw_l = cv2.imread(str(sample.left_path))
         raw_r = cv2.imread(str(sample.right_path))
@@ -454,7 +413,6 @@ class MetricStereoCalibrator:
             raw_l = cv2.resize(raw_l, profile.image_size)
             raw_r = cv2.resize(raw_r, profile.image_size)
 
-            # Gambar sudut terdeteksi pada citra mentah
             vis_corners_l = raw_l.copy()
             vis_corners_r = raw_r.copy()
             cv2.drawChessboardCorners(vis_corners_l, self.board.pattern_size, sample.corners_left, True)
@@ -479,21 +437,20 @@ class MetricStereoCalibrator:
                 top_canvas,
                 "SEBELUM KALIBRASI & REKTIFIKASI (Distorsi Lensa & Epipolar Miring)",
                 (16, 27),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.62,
+                UI_FONT,
+                0.58,
                 (60, 205, 255),
-                2,
+                1,
                 cv2.LINE_AA,
             )
             cv2.putText(
                 bot_canvas,
                 f"SESUDAH REKTIFIKASI STEREO (Garis Epipolar Sejajar | Baseline={profile.baseline_cm:.2f} cm, RMS={profile.rms_stereo:.3f} px)",
                 (16, 27),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.60,
+                UI_FONT,
+                0.56,
                 (90, 245, 120),
-                2,
+                1,
                 cv2.LINE_AA,
             )
-            comparison = np.vstack([top_canvas, bot_canvas])
-            cv2.imwrite(str(out_dir / "perbandingan_rektifikasi_epipolar.png"), comparison)
+            cv2.imwrite(str(out_dir / "perbandingan_rektifikasi_epipolar.png"), np.vstack([top_canvas, bot_canvas]))

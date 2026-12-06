@@ -6,11 +6,9 @@ __pycache__/
 venv/
 env/
 
-# Dataset kalibrasi, profil hasil kalibrasi, video, dan output eksperimen
+# Dataset mentah kalibrasi & rekaman mentah besar (tetap simpan folder outputs/ untuk dokumentasi README)
 data/
-outputs/
 *.npz
-*.mp4
 *.avi
 
 # Catatan lokal pribadi

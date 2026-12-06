@@ -1,15 +1,3 @@
-"""
-04_bandingkan_single_kamera.py
-------------------------------
-Program Utama Poin Tugas 3 (sekaligus mencakup Poin 1 & Poin 2):
-  - Membandingkan secara langsung STEREO CAMERA vs SINGLE CAMERA (Monokular)
-    pada aliran video yang sama (baik live maupun rekaman/simulasi).
-  - Memunculkan FPS masing-masing metode secara independen.
-  - Menghasilkan video berdampingan, tangkapan layar perbandingan, grafik analisis
-    ilmiah (Jarak, Konsistensi Ukuran Panjang/Lebar/Tinggi, dan Kecepatan FPS),
-    serta laporan metrik JSON untuk bahan laporan/presentasi kuliah PCV.
-"""
-
 from __future__ import annotations
 
 import argparse
@@ -23,7 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from pcv_stereo.calibrator import StereoRigProfile
-from pcv_stereo.config import DisparityConfig, MonocularPrior, ProjectPaths
+from pcv_stereo.config import DisparityConfig, MonocularPrior, ProjectPaths, UI_FONT
 from pcv_stereo.depth_engine import StereoMetricEngine
 from pcv_stereo.detectors import SceneTargetAnalyzer
 from pcv_stereo.hud import (
@@ -45,13 +33,10 @@ def _export_comparison_plots(
     frames = [h["frame"] for h in history]
     st_obj_z = np.array([h["stereo_obj_dist_cm"] for h in history], dtype=np.float64)
     mn_obj_z = np.array([h["mono_obj_dist_cm"] for h in history], dtype=np.float64)
-
     st_obj_w = np.array([h["stereo_obj_width_cm"] for h in history], dtype=np.float64)
     mn_obj_w = np.array([h["mono_obj_width_cm"] for h in history], dtype=np.float64)
-
     st_obj_h = np.array([h["stereo_obj_height_cm"] for h in history], dtype=np.float64)
     mn_obj_h = np.array([h["mono_obj_height_cm"] for h in history], dtype=np.float64)
-
     st_fps_arr = np.array([h["stereo_fps"] for h in history], dtype=np.float64)
     mn_fps_arr = np.array([h["mono_fps"] for h in history], dtype=np.float64)
     st_ms_arr = np.array([h["stereo_ms"] for h in history], dtype=np.float64)
@@ -59,7 +44,6 @@ def _export_comparison_plots(
 
     fig, axes = plt.subplots(1, 3, figsize=(16, 4.8), dpi=140)
 
-    # Panel 1: Estimasi Jarak Objek (Z) sepanjang frame video
     ax1 = axes[0]
     ax1.plot(frames, st_obj_z, label="Stereo Camera (Triangulasi)", color="#16a34a", linewidth=2.2)
     ax1.plot(frames, mn_obj_z, label="Single Camera (Asumsi Monokular)", color="#dc2626", linestyle="--", linewidth=2.0)
@@ -75,7 +59,6 @@ def _export_comparison_plots(
     ax1.grid(alpha=0.3)
     ax1.legend(fontsize=8)
 
-    # Panel 2: Konsistensi Pengukuran Panjang/Lebar & Tinggi Objek saat Jarak Berubah
     ax2 = axes[1]
     ax2.plot(frames, st_obj_w, label="Lebar/Panjang - Stereo", color="#2563eb", linewidth=2.1)
     ax2.plot(frames, mn_obj_w, label="Lebar/Panjang - Single Cam", color="#ea580c", linestyle="--", linewidth=2.0)
@@ -96,12 +79,9 @@ def _export_comparison_plots(
     ax2.grid(alpha=0.3)
     ax2.legend(fontsize=7.5, ncol=2)
 
-    # Panel 3: Perbandingan Kinerja Komputasi (Rata-rata FPS & Latensi ms)
     ax3 = axes[2]
-    mean_st_fps = float(np.mean(st_fps_arr))
-    mean_mn_fps = float(np.mean(mn_fps_arr))
-    mean_st_ms = float(np.mean(st_ms_arr))
-    mean_mn_ms = float(np.mean(mn_ms_arr))
+    mean_st_fps, mean_mn_fps = float(np.mean(st_fps_arr)), float(np.mean(mn_fps_arr))
+    mean_st_ms, mean_mn_ms = float(np.mean(st_ms_arr)), float(np.mean(mn_ms_arr))
 
     bars = ax3.bar(
         ["Stereo Camera\n(2 Lensa + SGBM)", "Single Camera\n(1 Lensa Monokular)"],
@@ -109,18 +89,19 @@ def _export_comparison_plots(
         color=["#16a34a", "#f59e0b"],
         width=0.52,
     )
+    top_fps = max(mean_st_fps, mean_mn_fps)
     for bar, ms_val in zip(bars, [mean_st_ms, mean_mn_ms]):
         yval = bar.get_height()
         ax3.text(
             bar.get_x() + bar.get_width() / 2.0,
-            yval + max(2.0, 0.03 * mean_mn_fps),
+            yval + 0.03 * top_fps,
             f"{yval:.1f} FPS\n({ms_val:.2f} ms)",
             ha="center",
             va="bottom",
             fontsize=9,
             fontweight="bold",
         )
-    ax3.set_ylim(0, max(mean_st_fps, mean_mn_fps) * 1.28)
+    ax3.set_ylim(0, top_fps * 1.32)
     ax3.set_ylabel("Kecepatan Pemrosesan (FPS)")
     ax3.set_title("Perbandingan Kecepatan (FPS & Latensi)")
     ax3.grid(axis="y", alpha=0.3)
@@ -163,10 +144,12 @@ def _export_comparison_plots(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Perbandingan Stereo Camera vs Single Camera (Poin 3).")
+    parser = argparse.ArgumentParser(description="Perbandingan Stereo Camera vs Single Camera.")
     parser.add_argument("--mode", choices=["dual", "sbs"], default="dual")
     parser.add_argument("--left", default="0", help="Sumber kamera/video kiri")
     parser.add_argument("--right", default="1", help="Sumber kamera/video kanan")
+    parser.add_argument("--playback", action="store_true", help="Putar ulang video rekaman stereo")
+    parser.add_argument("--loop", action="store_true", help="Ulangi pemutaran video")
     parser.add_argument("--use-demo", action="store_true", help="Gunakan video simulasi dengan Ground Truth")
     parser.add_argument("--face-width-cm", type=float, default=15.5, help="Referensi lebar wajah untuk Single Cam")
     parser.add_argument("--no-wls", action="store_true", help="Gunakan SGBM cepat tanpa WLS pada sisi Stereo")
@@ -178,21 +161,21 @@ def main() -> None:
     paths.ensure_all()
 
     profile = StereoRigProfile.load(paths.stereo_profile_file)
-    stereo_engine = StereoMetricEngine(
-        profile=profile, disp_cfg=DisparityConfig(use_wls_filter=not args.no_wls)
-    )
+    stereo_engine = StereoMetricEngine(profile=profile, disp_cfg=DisparityConfig(use_wls_filter=not args.no_wls))
     mono_engine = SingleCameraEstimator(
         profile=profile, prior=MonocularPrior(reference_face_width_cm=args.face_width_cm)
     )
 
     analyzer_stereo = SceneTargetAnalyzer()
     analyzer_mono = SceneTargetAnalyzer()
-
     fps_stereo = FpsMeter(smoothing=0.85)
     fps_mono = FpsMeter(smoothing=0.85)
 
     gt_data = None
-    if args.use_demo:
+    if args.playback:
+        left_src = str(paths.demo_videos_dir / "rekaman_left.mp4")
+        right_src = str(paths.demo_videos_dir / "rekaman_right.mp4")
+    elif args.use_demo:
         left_src = str(paths.demo_videos_dir / "demo_left.mp4")
         right_src = str(paths.demo_videos_dir / "demo_right.mp4")
         gt_file = paths.demo_videos_dir / "ground_truth_simulasi.json"
@@ -212,56 +195,155 @@ def main() -> None:
     frame_idx = 0
 
     win_name = "04 - Perbandingan Stereo Camera vs Single Camera"
+    img_w, img_h = profile.image_size
+    auto_enabled = bool(args.use_demo or args.headless)
+    paused = False
+    need_recompute_disp = True
+    drag_state: dict = {
+        "mode": "SUBJEK",
+        "active": False,
+        "start": None,
+        "curr": None,
+        "subject_roi": None,
+        "object_roi": None,
+    }
+    snap_flash_until = 0.0
+    last_snap_name = ""
+
+    def _on_mouse_cmp(event: int, x: int, y: int, flags: int, param) -> None:
+        cx = int(np.clip(x, 0, img_w - 1))
+        cy = int(np.clip(y, 0, img_h - 1))
+        if event == cv2.EVENT_LBUTTONDOWN and 0 <= x < img_w and 0 <= y < img_h:
+            drag_state["active"] = True
+            drag_state["start"] = (cx, cy)
+            drag_state["curr"] = (cx, cy)
+        elif event == cv2.EVENT_MOUSEMOVE and drag_state["active"]:
+            drag_state["curr"] = (cx, cy)
+        elif event == cv2.EVENT_LBUTTONUP and drag_state["active"]:
+            drag_state["active"] = False
+            x0, y0 = drag_state["start"]
+            dx, dy = abs(cx - x0), abs(cy - y0)
+            if dx >= 14 and dy >= 14:
+                roi = (min(x0, cx), min(y0, cy), dx, dy)
+                if drag_state["mode"] == "SUBJEK":
+                    drag_state["subject_roi"] = roi
+                else:
+                    drag_state["object_roi"] = roi
+            drag_state["start"] = None
+            drag_state["curr"] = None
+
     if not args.headless:
         cv2.namedWindow(win_name, cv2.WINDOW_NORMAL)
+        cv2.resizeWindow(win_name, img_w * 2, img_h + 96)
+        cv2.setMouseCallback(win_name, _on_mouse_cmp)
+        print("\n=== KONTROL PERBANDINGAN STEREO vs SINGLE CAMERA ===")
+        print("  [SPACE]          : Pause / Play video")
+        print("  [S] + Drag Kiri  : Kunci kotak SUBJEK (Mahasiswa) untuk kedua panel")
+        print("  [O] + Drag Kiri  : Kunci kotak OBJEK untuk kedua panel")
+        print("  [D]              : Ganti algoritma Depth Stereo")
+        print("  [A]              : Toggle Auto-Deteksi | [P] Screenshot | [R] Reset | [Q] Selesai & Grafik\n")
+
+    cached_raw_l: np.ndarray | None = None
+    cached_raw_r: np.ndarray | None = None
+    cached_rect_l: np.ndarray | None = None
+    cached_rect_r: np.ndarray | None = None
+    cached_disp_px: np.ndarray | None = None
+    cached_gray_l: np.ndarray | None = None
+    cached_gray_r: np.ndarray | None = None
+    cached_undist_l: np.ndarray | None = None
+
+    should_loop = (args.loop or args.playback) and not args.headless
 
     with StereoStreamReader(
         mode=args.mode,
         left_source=left_src,
         right_source=right_src,
         target_size=profile.image_size,
+        loop_video=should_loop,
     ) as reader:
         while True:
-            ok, raw_l, raw_r = reader.read()
-            if not ok or raw_l is None or raw_r is None:
-                break
+            advance_frame = (not paused) or (cached_raw_l is None)
+            if advance_frame:
+                ok, raw_l, raw_r = reader.read()
+                if not ok or raw_l is None or raw_r is None:
+                    break
+                cached_raw_l, cached_raw_r = raw_l, raw_r
+                need_recompute_disp = True
 
-            # ===============================================================
-            # 1. Jalur STEREO CAMERA (Rektifikasi 2 Citra + Disparitas + 3D)
-            # ===============================================================
+            assert cached_raw_l is not None and cached_raw_r is not None
+            raw_l, raw_r = cached_raw_l, cached_raw_r
+            pending_sub = drag_state["subject_roi"]
+            pending_obj = drag_state["object_roi"]
+
             t_st0 = time.perf_counter()
-            rect_l, rect_r = stereo_engine.rectify_pair(raw_l, raw_r)
-            disp_px, gray_l, gray_r = stereo_engine.compute_disparity(rect_l, rect_r)
-            p_st_det = analyzer_stereo.detect_person(rect_l, disp_px=disp_px)
-            o_st_det = analyzer_stereo.detect_object(rect_l, person=p_st_det, disp_px=disp_px)
+            if advance_frame or cached_rect_l is None or cached_rect_r is None:
+                cached_rect_l, cached_rect_r = stereo_engine.rectify_pair(raw_l, raw_r)
+            rect_l, rect_r = cached_rect_l, cached_rect_r
+
+            if need_recompute_disp or cached_disp_px is None:
+                cached_disp_px, cached_gray_l, cached_gray_r = stereo_engine.compute_disparity(rect_l, rect_r)
+                need_recompute_disp = False
+            assert cached_disp_px is not None and cached_gray_l is not None and cached_gray_r is not None
+            disp_px, gray_l, gray_r = cached_disp_px, cached_gray_l, cached_gray_r
+
+            if pending_sub is not None:
+                analyzer_stereo.set_manual_person_roi(rect_l, pending_sub)
+            if pending_obj is not None:
+                analyzer_stereo.set_manual_object_roi(rect_l, pending_obj)
+
+            p_st_det = analyzer_stereo.detect_person(
+                rect_l, disp_px=disp_px, allow_auto=auto_enabled, update_tracker=advance_frame
+            )
+            o_st_det = analyzer_stereo.detect_object(
+                rect_l, person=p_st_det, disp_px=disp_px, allow_auto=auto_enabled, update_tracker=advance_frame
+            )
 
             p_st_m = (
                 stereo_engine.measure_bbox(
-                    "MAHASISWA", p_st_det.body_bbox, disp_px, gray_l, gray_r, p_st_det.mask
+                    "MAHASISWA",
+                    p_st_det.body_bbox,
+                    disp_px,
+                    gray_l,
+                    gray_r,
+                    p_st_det.mask,
+                    depth_bbox=p_st_det.face_bbox,
                 )
                 if p_st_det is not None
                 else None
             )
             o_st_m = (
-                stereo_engine.measure_bbox(
-                    "OBJEK", o_st_det.bbox, disp_px, gray_l, gray_r, o_st_det.mask
-                )
+                stereo_engine.measure_bbox("OBJEK", o_st_det.bbox, disp_px, gray_l, gray_r, o_st_det.mask)
                 if o_st_det is not None
                 else None
             )
-            dt_stereo = time.perf_counter() - t_st0
-            fps_stereo.tick_from_duration(dt_stereo)
+            if advance_frame:
+                fps_stereo.tick_from_duration(time.perf_counter() - t_st0)
 
-            # ===============================================================
-            # 2. Jalur SINGLE CAMERA (1 Lensa Saja + Asumsi Prior Monokular)
-            # ===============================================================
             t_mn0 = time.perf_counter()
-            undist_l = mono_engine.undistort_single(raw_l)
-            p_mn_det = analyzer_mono.detect_person(undist_l, disp_px=None)
-            o_mn_det = analyzer_mono.detect_object(undist_l, person=p_mn_det, disp_px=None)
+            if advance_frame or cached_undist_l is None:
+                cached_undist_l = mono_engine.undistort_single(raw_l)
+            undist_l = cached_undist_l
+
+            if pending_sub is not None:
+                analyzer_mono.set_manual_person_roi(undist_l, mono_engine.map_rect_roi_to_mono(pending_sub))
+                drag_state["subject_roi"] = None
+            if pending_obj is not None:
+                analyzer_mono.set_manual_object_roi(undist_l, mono_engine.map_rect_roi_to_mono(pending_obj))
+                drag_state["object_roi"] = None
+
+            p_mn_det = analyzer_mono.detect_person(
+                undist_l, disp_px=None, allow_auto=auto_enabled, update_tracker=advance_frame
+            )
+            o_mn_det = analyzer_mono.detect_object(
+                undist_l, person=p_mn_det, disp_px=None, allow_auto=auto_enabled, update_tracker=advance_frame
+            )
 
             p_mn_m = (
-                mono_engine.measure_person_from_face(p_mn_det.face_bbox, p_mn_det.body_bbox)
+                mono_engine.measure_person_from_face(
+                    p_mn_det.face_bbox,
+                    p_mn_det.body_bbox,
+                    is_manual_body=analyzer_mono._person_tracking_active,
+                )
                 if p_mn_det is not None
                 else None
             )
@@ -273,12 +355,9 @@ def main() -> None:
                 if o_mn_det is not None
                 else None
             )
-            dt_mono = time.perf_counter() - t_mn0
-            fps_mono.tick_from_duration(dt_mono)
+            if advance_frame:
+                fps_mono.tick_from_duration(time.perf_counter() - t_mn0)
 
-            # ===============================================================
-            # 3. Visualisasi Side-by-Side & Tabel Selisih Langsung
-            # ===============================================================
             panel_st = rect_l.copy()
             panel_mn = undist_l.copy()
 
@@ -286,7 +365,6 @@ def main() -> None:
                 draw_stereo_measurement(panel_st, p_st_m, color_bgr=(85, 235, 110))
             if o_st_m is not None:
                 draw_stereo_measurement(panel_st, o_st_m, color_bgr=(50, 185, 255))
-
             if p_mn_m is not None:
                 draw_mono_measurement(panel_mn, p_mn_m, color_bgr=(120, 210, 255))
             if o_mn_m is not None:
@@ -307,8 +385,24 @@ def main() -> None:
                 accent_bgr=(40, 180, 255),
             )
 
+            if drag_state["active"] and drag_state["start"] and drag_state["curr"]:
+                x0, y0 = drag_state["start"]
+                x1, y1 = drag_state["curr"]
+                drag_col = (90, 245, 110) if drag_state["mode"] == "SUBJEK" else (50, 195, 255)
+                cv2.rectangle(panel_st, (x0, y0), (x1, y1), drag_col, 2, cv2.LINE_AA)
+
+            if not args.headless:
+                mode_col = (90, 240, 110) if drag_state["mode"] == "SUBJEK" else (50, 190, 255)
+                mode_txt = f"DRAG: [{drag_state['mode'][0]}] {drag_state['mode']}"
+                if paused:
+                    mode_txt += " | PAUSED"
+                cv2.rectangle(panel_st, (10, 72), (292, 96), (18, 20, 26), -1)
+                cv2.rectangle(panel_st, (10, 72), (292, 96), mode_col, 1)
+                cv2.putText(panel_st, mode_txt, (18, 89), UI_FONT, 0.46, mode_col, 1, cv2.LINE_AA)
+
             top_row = np.hstack([panel_st, panel_mn])
-            banner = np.full((74, top_row.shape[1], 3), (16, 18, 24), dtype=np.uint8)
+            # Tinggi banner 96 px menyisakan ruang 28 px di bawah untuk footer agar tidak bertumpuk.
+            banner = np.full((96, top_row.shape[1], 3), (16, 18, 24), dtype=np.uint8)
             cv2.line(banner, (0, 0), (banner.shape[1], 0), (70, 80, 100), 1)
 
             if o_st_m is not None and o_mn_m is not None:
@@ -322,47 +416,88 @@ def main() -> None:
                     f"SELISIH ESTIMASI: dJarak={diff_z:.1f} cm, dLebar={diff_w:.1f} cm  |  "
                     f"KECEPATAN: Single Cam ({fps_mono.fps:.1f} FPS) vs Stereo ({fps_stereo.fps:.1f} FPS)"
                 )
-                history.append(
-                    {
-                        "frame": frame_idx,
-                        "stereo_obj_dist_cm": o_st_m.distance_cm,
-                        "mono_obj_dist_cm": o_mn_m.distance_cm,
-                        "stereo_obj_width_cm": o_st_m.width_cm,
-                        "mono_obj_width_cm": o_mn_m.width_cm,
-                        "stereo_obj_height_cm": o_st_m.height_cm,
-                        "mono_obj_height_cm": o_mn_m.height_cm,
-                        "stereo_fps": fps_stereo.fps,
-                        "mono_fps": fps_mono.fps,
-                        "stereo_ms": fps_stereo.frame_ms,
-                        "mono_ms": fps_mono.frame_ms,
-                    }
-                )
+                if advance_frame:
+                    history.append(
+                        {
+                            "frame": frame_idx,
+                            "stereo_obj_dist_cm": o_st_m.distance_cm,
+                            "mono_obj_dist_cm": o_mn_m.distance_cm,
+                            "stereo_obj_width_cm": o_st_m.width_cm,
+                            "mono_obj_width_cm": o_mn_m.width_cm,
+                            "stereo_obj_height_cm": o_st_m.height_cm,
+                            "mono_obj_height_cm": o_mn_m.height_cm,
+                            "stereo_fps": fps_stereo.fps,
+                            "mono_fps": fps_mono.fps,
+                            "stereo_ms": fps_stereo.frame_ms,
+                            "mono_ms": fps_mono.frame_ms,
+                        }
+                    )
             else:
-                line1 = "Mendeteksi Individu (Mahasiswa) dan Objek pada kedua pipeline..."
-                line2 = f"FPS Stereo: {fps_stereo.fps:.1f} | FPS Single Camera: {fps_mono.fps:.1f}"
+                line1 = "Tekan [SPACE] pause lalu drag [S] Subjek & [O] Objek pada panel kiri untuk membandingkan."
+                line2 = f"FPS Stereo ({stereo_engine.depth_mode_label}): {fps_stereo.fps:.1f} | FPS Single Camera: {fps_mono.fps:.1f}"
 
-            cv2.putText(banner, line1, (16, 28), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (240, 245, 255), 1, cv2.LINE_AA)
-            cv2.putText(banner, line2, (16, 55), cv2.FONT_HERSHEY_SIMPLEX, 0.50, (90, 230, 255), 1, cv2.LINE_AA)
+            cv2.putText(banner, line1, (14, 24), UI_FONT, 0.46, (240, 245, 255), 1, cv2.LINE_AA)
+            cv2.putText(banner, line2, (14, 50), UI_FONT, 0.46, (90, 230, 255), 1, cv2.LINE_AA)
 
             canvas = np.vstack([top_row, banner])
             if not args.headless:
-                draw_footer_help(canvas, "Tekan [Q] atau [ESC] untuk mengakhiri & membuat grafik perbandingan")
+                draw_footer_help(
+                    canvas,
+                    "[S] Subjek | [O] Objek | [SPACE] Pause/Play | [D] Mode Stereo | [A] Auto | [P] Screenshot | [R] Reset | [Q] Selesai & Grafik",
+                )
+                if time.perf_counter() < snap_flash_until:
+                    cv2.rectangle(canvas, (4, 4), (canvas.shape[1] - 5, canvas.shape[0] - 5), (70, 255, 110), 6)
+                    cv2.rectangle(canvas, (360, 12), (920, 52), (18, 28, 20), -1)
+                    cv2.putText(
+                        canvas,
+                        f"SCREENSHOT TERSIMPAN: {last_snap_name}",
+                        (375, 39),
+                        UI_FONT,
+                        0.58,
+                        (80, 255, 120),
+                        1,
+                        cv2.LINE_AA,
+                    )
 
-            if writer is None:
-                fourcc = cv2.VideoWriter_fourcc(*"mp4v")
-                writer = cv2.VideoWriter(str(out_video), fourcc, 25.0, (canvas.shape[1], canvas.shape[0]))
-            writer.write(canvas)
-
-            # Simpan frame saat objek berada jauh di depan mahasiswa (sekitar pertengahan video)
-            if frame_idx == 58 or frame_idx == 10:
-                cv2.imwrite(str(out_frame_png), canvas)
-
-            frame_idx += 1
+            if advance_frame:
+                if writer is None:
+                    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+                    writer = cv2.VideoWriter(str(out_video), fourcc, 20.0, (canvas.shape[1], canvas.shape[0]))
+                writer.write(canvas)
+                if frame_idx == 58 or frame_idx == 10:
+                    cv2.imwrite(str(out_frame_png), canvas)
+                frame_idx += 1
 
             if not args.headless:
                 cv2.imshow(win_name, canvas)
-                if (cv2.waitKey(1) & 0xFF) in (27, ord("q"), ord("Q")):
+                key = cv2.waitKey(15 if paused else 1) & 0xFF
+                if key in (27, ord("q"), ord("Q")):
                     break
+                elif key in (ord("s"), ord("S")):
+                    drag_state["mode"] = "SUBJEK"
+                    print("[MODE] Drag mouse di panel kiri untuk mengotaki SUBJEK (Mahasiswa).")
+                elif key in (ord("o"), ord("O")):
+                    drag_state["mode"] = "OBJEK"
+                    print("[MODE] Drag mouse di panel kiri untuk mengotaki OBJEK.")
+                elif key == ord(" "):
+                    paused = not paused
+                    print(f"[INFO] Playback: {'PAUSED' if paused else 'PLAYING'}")
+                elif key in (ord("d"), ord("D")):
+                    lbl = stereo_engine.cycle_depth_mode()
+                    need_recompute_disp = True
+                    print(f"[INFO] Mode Stereo diganti ke: {lbl}")
+                elif key in (ord("a"), ord("A")):
+                    auto_enabled = not auto_enabled
+                    print(f"[INFO] Auto-Deteksi: {'AKTIF' if auto_enabled else 'NONAKTIF (Manual [S]/[O])'}")
+                elif key in (ord("r"), ord("R")):
+                    analyzer_stereo.clear_all_trackers()
+                    analyzer_mono.clear_all_trackers()
+                elif key in (ord("p"), ord("P")):
+                    last_snap_name = f"screenshot_cmp_{int(time.time())}.png"
+                    snap_file = paths.outputs_comparison / last_snap_name
+                    cv2.imwrite(str(snap_file), canvas)
+                    snap_flash_until = time.perf_counter() + 1.2
+                    print(f"[TERSIMPAN] Tangkapan layar: {snap_file}")
 
             if args.max_frames > 0 and frame_idx >= args.max_frames:
                 break

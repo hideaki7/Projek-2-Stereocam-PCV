@@ -1,10 +1,3 @@
-"""
-Pembaca aliran video stereo fleksibel (mendukung mahasiswa tanpa kamera stereo khusus):
-  1. Mode 'dual'  : Dua kamera terpisah (mis. Webcam Laptop '0' + HP DroidCam/Iriun '1' atau URL IP)
-                    atau dua file video rekaman terpisah (video_kiri.mp4 & video_kanan.mp4).
-  2. Mode 'sbs'   : Satu kamera/video Side-by-Side (frame gabungan Kiri | Kanan dibelah tengah).
-"""
-
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -13,19 +6,16 @@ import numpy as np
 
 
 def _parse_source(src: str | int) -> str | int:
-    """Mengubah string angka seperti '0' atau '1' menjadi indeks integer OpenCV."""
     if isinstance(src, int):
         return src
     s = str(src).strip()
-    if s.isdigit():
-        return int(s)
-    return s
+    return int(s) if s.isdigit() else s
 
 
 def _open_capture(src: str | int, width: int | None = None, height: int | None = None) -> cv2.VideoCapture:
     parsed = _parse_source(src)
     if isinstance(parsed, int):
-        # Gunakan CAP_DSHOW di Windows agar inisialisasi webcam jauh lebih cepat
+        # DirectShow di Windows mempercepat inisialisasi webcam USB.
         cap = cv2.VideoCapture(parsed, cv2.CAP_DSHOW)
         if not cap.isOpened():
             cap = cv2.VideoCapture(parsed)
@@ -38,17 +28,20 @@ def _open_capture(src: str | int, width: int | None = None, height: int | None =
             "Pastikan webcam/DroidCam aktif atau path file video benar."
         )
 
-    if width is not None and height is not None and isinstance(parsed, int):
-        cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
-        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+    if isinstance(parsed, int):
+        # MJPG mencegah rebutan bandwidth USB saat 2 webcam dibuka bersamaan.
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        cap.set(cv2.CAP_PROP_FPS, 30)
+        if width is not None and height is not None:
+            cap.set(cv2.CAP_PROP_FRAME_WIDTH, width)
+            cap.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
     return cap
 
 
 @dataclass
 class StereoStreamReader:
-    """Antarmuka seragam untuk membaca pasangan citra sinkron (frame_left, frame_right)."""
-
-    mode: str = "dual"  # 'dual' atau 'sbs'
+    mode: str = "dual"
     left_source: str | int = 0
     right_source: str | int | None = 1
     target_size: tuple[int, int] | None = (640, 480)
@@ -78,7 +71,6 @@ class StereoStreamReader:
             )
 
     def read(self) -> tuple[bool, np.ndarray | None, np.ndarray | None]:
-        """Membaca sepasang frame kiri dan kanan secara sinkron."""
         if self.mode == "sbs":
             ok, combined = self._cap_left.read()
             if not ok or combined is None:
@@ -93,7 +85,7 @@ class StereoStreamReader:
             frame_r = combined[:, mid:].copy()
         else:
             assert self._cap_right is not None
-            # Gunakan grab() pada keduanya terlebih dahulu agar jeda waktu antar kamera minimal
+            # grab() keduanya lebih dulu agar selisih waktu antar lensa minimal.
             ok_l = self._cap_left.grab()
             ok_r = self._cap_right.grab()
             if not (ok_l and ok_r):
@@ -133,5 +125,4 @@ class StereoStreamReader:
 
 
 def compute_sharpness_score(gray_img: np.ndarray) -> float:
-    """Menghitung variansi Laplacian sebagai indikator ketajaman citra (anti-motion blur)."""
     return float(cv2.Laplacian(gray_img, cv2.CV_64F).var())

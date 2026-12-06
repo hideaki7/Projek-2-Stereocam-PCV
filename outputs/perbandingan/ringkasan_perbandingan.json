@@ -1,0 +1,46 @@
+{
+  "jumlah_frame_dianalisis": 145,
+  "kinerja_kecepatan": {
+    "stereo_rata_rata_fps": 6.86,
+    "stereo_rata_rata_ms": 146.155,
+    "single_rata_rata_fps": 10.95,
+    "single_rata_rata_ms": 91.759,
+    "rasio_fps_single_terhadap_stereo": 1.6
+  },
+  "stabilitas_ukuran_objek_cm": {
+    "stereo_lebar_mean_std": [
+      9.28,
+      0.02
+    ],
+    "single_lebar_mean_std": [
+      8.48,
+      0.09
+    ],
+    "stereo_tinggi_mean_std": [
+      13.26,
+      0.03
+    ],
+    "single_tinggi_mean_std": [
+      11.87,
+      0.12
+    ]
+  },
+  "evaluasi_ukuran_asli_lapangan": {
+    "subjek_tinggi_asli_cm": 174.0,
+    "subjek_stereo_jarak_mean_cm": 336.82,
+    "subjek_stereo_tinggi_mean_cm": 174.74,
+    "subjek_stereo_error_tinggi_persen": 0.43,
+    "subjek_single_jarak_mean_cm": 300.6,
+    "subjek_single_tinggi_mean_cm": 153.77,
+    "subjek_single_error_tinggi_persen": 11.62,
+    "objek_tongtji_asli_P_x_L_cm": [
+      13.0,
+      7.0
+    ],
+    "objek_stereo_tinggi_P_mean_cm": 13.26,
+    "objek_stereo_error_P_persen": 2.02,
+    "objek_stereo_lebar_L_mean_cm": 9.28,
+    "objek_stereo_error_L_persen": 32.63,
+    "fps_pengukuran_03_rata_rata": 6.94
+  }
+}
