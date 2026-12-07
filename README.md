@@ -57,7 +57,7 @@ Laporan dan implementasi tugas mata kuliah **Pengolahan Citra Visual (PCV)** men
 | :---: | :---: |
 | <img src="outputs/pengukuran/objek_asli_tongtji.jpg" width="320" alt="Objek Asli Tong Tji"> | ![Hasil Pengukuran Stereo](outputs/pengukuran/hasil_pengukuran_stereo.png) |
 
-**Video Dokumentasi Pengukuran Stereo (Wajib):**
+**Video Dokumentasi Pengukuran Stereo:**
 - [Lihat / Unduh Video Hasil Pengukuran Stereo (`outputs/pengukuran/hasil_ukur_stereo.mp4`)](outputs/pengukuran/hasil_ukur_stereo.mp4)
 
 ---
@@ -71,7 +71,7 @@ Laporan dan implementasi tugas mata kuliah **Pengolahan Citra Visual (PCV)** men
 
 ![Grafik Perbandingan Stereo vs Single Camera](outputs/perbandingan/grafik_perbandingan_stereo_vs_single.png)
 
-**Video Dokumentasi Perbandingan Stereo vs Single Camera (Wajib):**
+**Video Dokumentasi Perbandingan Stereo vs Single Camera:**
 - [Lihat / Unduh Video Perbandingan Stereo vs Single Camera (`outputs/perbandingan/video_stereo_vs_single.mp4`)](outputs/perbandingan/video_stereo_vs_single.mp4)
 
 ---
